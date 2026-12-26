@@ -751,8 +751,8 @@ sub processAnchor {
 
 	my $header = $attributesHash->{'OFFSET'} || 0;
 
-	# used if we can't find the exact position
-	my $byterate = $attributesHash->{'SIZE'} / $attributesHash->{'SECS'};
+	# used to estimate a position if we can't find the exact one
+	my $byterate = ($attributesHash->{'SIZE'} || 0) / $attributesHash->{'SECS'};
 
 	# Bug 8877, use findFrameBoundaries to find the accurate split points if the format supports it
 	my $ct = $attributesHash->{'CONTENT_TYPE'};
@@ -765,10 +765,10 @@ sub processAnchor {
 		if ( $start > 0 ) {
 			$startbytes = $formatclass->findFrameBoundaries( $fh, undef, $start );
 
-			# findFrameBoundaries can return -1 on failure - never store that as the offset
+			# Audio::Scan returns -1 if it can't find the frame - never store that as the offset
 			if ( !$startbytes || $startbytes < 0 ) {
 				$startbytes = $header + int($byterate * $start);
-				$log->warn("Couldn't find the start of $attributesHash->{'URI'}, using an estimated offset: $startbytes");
+				$log->error("Couldn't find the start of $attributesHash->{'URI'}, using an estimate: $startbytes");
 			}
 
 			$attributesHash->{'OFFSET'} = $startbytes;
@@ -819,8 +819,11 @@ sub processAnchor {
 				$endbytes = $newend;
 			}
 			else {
-				$endbytes = $attributesHash->{'OFFSET'} + int($byterate * $duration);
-				$log->warn("Couldn't find the end of $attributesHash->{'URI'}, using an estimated offset: $endbytes");
+				# same calculation as for the start of the next track, unless that wouldn't leave us anything to play
+				$endbytes = $header + int($byterate * $end);
+				$endbytes = $attributesHash->{'OFFSET'} + int($byterate * $duration) if $endbytes <= $attributesHash->{'OFFSET'};
+				$endbytes = $attributesHash->{'SIZE'} if $endbytes > $attributesHash->{'SIZE'};
+				$log->error("Couldn't find the end of $attributesHash->{'URI'}, using an estimate: $endbytes");
 			}
 		}
 

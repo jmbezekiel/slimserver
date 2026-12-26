@@ -348,18 +348,20 @@ sub _timeToOffset {
 
 	if ($streamClass && $streamClass->can('findFrameBoundaries')) {
 		# Bug 16068, adjust time if this is a virtual track in a cue sheet
+		my $isVirtual;
 		if ( $song->currentTrack()->url =~ /#([^-]+)-([^-]+)$/ ) {
 			$time += $1;
+			$isVirtual = 1;
 		}
 
-		main::INFOLOG && $log->is_info && $log->info("seeking using $streamClass findFrameBoundaries(" . ($seekoffset + $offset) . ", $time)");
 		my $estimate = $seekoffset + $offset;
+
+		main::INFOLOG && $log->is_info && $log->info("seeking using $streamClass findFrameBoundaries($estimate, $time)");
 		$seekoffset  = $streamClass->findFrameBoundaries($sock, $estimate, $time);
 
-		# Some modules may return -1 to indicate they couldn't find a frame. The start of the
-		# file would be a different song if this is a track in a cue sheet: use our estimate.
-		if ( $offset && (!$seekoffset || $seekoffset < $offset || $seekoffset > $offset + $size) ) {
-			$log->warn("Couldn't find the position for $time in " . $song->currentTrack()->url . ", using an estimate: $estimate");
+		# Without a valid position we'd continue with some other track of the cue sheet
+		if ( $isVirtual && (!$seekoffset || $seekoffset < $offset || $seekoffset > $offset + $size) ) {
+			$log->error("Couldn't find the position of $time in " . $song->currentTrack()->url . ", using an estimate: $estimate");
 			$seekoffset = $estimate;
 		}
 	} else {
