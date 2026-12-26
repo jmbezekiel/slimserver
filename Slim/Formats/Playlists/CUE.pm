@@ -751,6 +751,9 @@ sub processAnchor {
 
 	my $header = $attributesHash->{'OFFSET'} || 0;
 
+	# used if we can't find the exact position
+	my $byterate = $attributesHash->{'SIZE'} / $attributesHash->{'SECS'};
+
 	# Bug 8877, use findFrameBoundaries to find the accurate split points if the format supports it
 	my $ct = $attributesHash->{'CONTENT_TYPE'};
 	my $formatclass = Slim::Formats->classForFormat($ct);
@@ -761,6 +764,13 @@ sub processAnchor {
 
 		if ( $start > 0 ) {
 			$startbytes = $formatclass->findFrameBoundaries( $fh, undef, $start );
+
+			# findFrameBoundaries can return -1 on failure - never store that as the offset
+			if ( !$startbytes || $startbytes < 0 ) {
+				$startbytes = $header + int($byterate * $start);
+				$log->warn("Couldn't find the start of $attributesHash->{'URI'}, using an estimated offset: $startbytes");
+			}
+
 			$attributesHash->{'OFFSET'} = $startbytes;
 		}
 		else {
@@ -805,8 +815,12 @@ sub processAnchor {
 			seek $fh, 0, 0;
 
 			my $newend = $formatclass->findFrameBoundaries( $fh, undef, $end );
-			if ( $newend ) {
+			if ( $newend && $newend > $attributesHash->{'OFFSET'} ) {
 				$endbytes = $newend;
+			}
+			else {
+				$endbytes = $attributesHash->{'OFFSET'} + int($byterate * $duration);
+				$log->warn("Couldn't find the end of $attributesHash->{'URI'}, using an estimated offset: $endbytes");
 			}
 		}
 
@@ -816,8 +830,6 @@ sub processAnchor {
 	}
 	else {
 		# Just take a guess as to the offset position
-		my $byterate = $attributesHash->{'SIZE'} / $attributesHash->{'SECS'};
-
 		$startbytes = int($byterate * $start);
 		$endbytes   = int($byterate * $end);
 

@@ -353,7 +353,15 @@ sub _timeToOffset {
 		}
 
 		main::INFOLOG && $log->is_info && $log->info("seeking using $streamClass findFrameBoundaries(" . ($seekoffset + $offset) . ", $time)");
-		$seekoffset  = $streamClass->findFrameBoundaries($sock, $seekoffset + $offset, $time);
+		my $estimate = $seekoffset + $offset;
+		$seekoffset  = $streamClass->findFrameBoundaries($sock, $estimate, $time);
+
+		# Some modules may return -1 to indicate they couldn't find a frame. The start of the
+		# file would be a different song if this is a track in a cue sheet: use our estimate.
+		if ( $offset && (!$seekoffset || $seekoffset < $offset || $seekoffset > $offset + $size) ) {
+			$log->warn("Couldn't find the position for $time in " . $song->currentTrack()->url . ", using an estimate: $estimate");
+			$seekoffset = $estimate;
+		}
 	} else {
 		$seekoffset -= $seekoffset % $align;
 		$seekoffset += $offset;
